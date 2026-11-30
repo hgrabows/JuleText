@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Modell (wird von setup_model.py geholt, Originalcode ohne Lizenz)
+hws/
+
+# Hochgeladene PDFs
+uploads/
+
+# Lokales
+.DS_Store
+.claude/
+*.pdf

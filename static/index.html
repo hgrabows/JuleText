@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>JuleText – Handschrift ins PDF</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/web/pdf_viewer.css">
+<style>
+  :root {
+    --bg: #eceae6; --panel: #fbfaf8; --ink: #1d2433; --muted: #6b7180;
+    --line: #d9d6d0; --accent: #2848c8; --accent-soft: #e6ebfb; --danger: #b3261e;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
+  header { height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 16px; margin: 0 12px 0 0; font-weight: 650; letter-spacing: -.01em; }
+  header .doc { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 320px; }
+  header .spacer { flex: 1; }
+  button, .btn { white-space: nowrap; font: inherit; border: 1px solid var(--line); background: #fff; color: var(--ink); padding: 6px 12px; border-radius: 7px; cursor: pointer; }
+  button:hover, .btn:hover { border-color: #b9b5ad; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover { filter: brightness(1.08); }
+  button:disabled { opacity: .6; cursor: progress; }
+  button.dirty { animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(40,72,200,.45); } 50% { box-shadow: 0 0 0 5px rgba(40,72,200,0); } }
+  button.danger { color: var(--danger); }
+  main { display: flex; height: calc(100% - 52px); }
+  #viewer { flex: 1; overflow: auto; padding: 24px; display: flex; flex-direction: column; align-items: center; gap: 20px; }
+  .page { position: relative; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.12), 0 6px 18px rgba(0,0,0,.06); }
+  .page canvas { display: block; width: 100%; height: 100%; }
+  .page svg { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; touch-action: none; z-index: 3; }
+  .page .textLayer { z-index: 2; }
+  .page .textLayer ::selection { background: rgba(40,72,200,.3); }
+  body.textmode .page svg { pointer-events: none; }
+  body.textmode .page svg .box rect.frame { opacity: .25; }
+  .mode { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+  .mode button { border: none; border-radius: 0; padding: 6px 10px; }
+  .mode button.on { background: var(--accent-soft); color: var(--accent); }
+  .page .pno { position: absolute; top: -18px; left: 0; font-size: 11px; color: var(--muted); }
+  .box rect.frame { fill: rgba(40,72,200,.04); stroke: var(--accent); stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; stroke-width: 1; opacity: .55; cursor: move; }
+  .box.sel rect.frame { opacity: 1; fill: rgba(40,72,200,.07); stroke-dasharray: none; }
+  .box.overflow rect.frame { stroke: var(--danger); }
+  .box rect.handle { fill: #fff; stroke: var(--accent); vector-effect: non-scaling-stroke; cursor: nwse-resize; display: none; }
+  .box.sel rect.handle { display: block; }
+  .box path.ink { fill: none; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+  .box text.busy { font-size: 11px; fill: var(--accent); pointer-events: none; }
+  body.exporting .box rect.frame { display: none; }
+  rect.drawing { fill: rgba(40,72,200,.08); stroke: var(--accent); vector-effect: non-scaling-stroke; }
+
+  aside { width: 360px; background: var(--panel); border-left: 1px solid var(--line); overflow: auto; padding: 16px; }
+  aside h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; font-weight: 600; }
+  aside .hint { color: var(--muted); }
+  textarea { width: 100%; min-height: 180px; resize: vertical; font: 14px/1.45 ui-monospace, Menlo, monospace; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+  textarea:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+  .row { display: flex; align-items: center; gap: 10px; margin: 12px 0; }
+  .row label { width: 110px; color: var(--muted); flex: none; }
+  .row input[type=range] { flex: 1; }
+  .row .val { width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
+  .styles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 6px 0 14px; }
+  .styles button { padding: 4px 6px 2px; text-align: left; position: relative; height: 46px; }
+  .styles button.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+  .styles button span { position: absolute; top: 3px; right: 6px; font-size: 10px; color: var(--muted); }
+  .styles svg { width: 100%; height: 34px; }
+  .styles span.tag { top: auto; bottom: 1px; left: 6px; right: auto; position: absolute; right: 6px; font-size: 9px; color: var(--accent); }
+  .colors { display: flex; gap: 6px; align-items: center; }
+  .colors button { width: 26px; height: 26px; border-radius: 50%; padding: 0; }
+  .colors button.on { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--accent); }
+  .actions { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+  .warn { color: var(--danger); margin-top: 8px; }
+  #drop { margin: auto; text-align: center; color: var(--muted); border: 2px dashed #c9c5bd; border-radius: 14px; padding: 60px 70px; background: rgba(255,255,255,.5); }
+  #drop.over { border-color: var(--accent); color: var(--accent); }
+  #drop strong { display: block; font-size: 18px; color: var(--ink); margin-bottom: 6px; }
+  .status { font-size: 12px; color: var(--muted); }
+  kbd { font: 11px ui-monospace, monospace; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: #fff; }
+</style>
+</head>
+<body>
+<header>
+  <h1>JuleText</h1>
+  <label class="btn">PDF öffnen<input id="file" type="file" accept="application/pdf" hidden></label>
+  <span class="doc" id="docname"></span>
+  <span class="spacer"></span>
+  <span class="status" id="status"></span>
+  <span class="mode"><button id="modebox" class="on" title="Kästen aufziehen (B)">▭ Kasten</button><button id="modetext" title="Text im PDF markieren &amp; kopieren (T)">I Text markieren</button></span>
+  <button id="zoomout" title="Verkleinern">−</button>
+  <button id="zoomin" title="Vergrößern">+</button>
+  <button id="save" class="primary" disabled>PDF speichern</button>
+</header>
+<main>
+  <div id="viewer">
+    <div id="drop"><strong>PDF hier hineinziehen</strong>oder oben auf „PDF öffnen" klicken.</div>
+  </div>
+  <aside id="panel">
+    <div id="nobox">
+      <h2>So geht's</h2>
+      <p class="hint">1. PDF öffnen.<br>2. Auf der Seite einen <b>Kasten aufziehen</b> (klicken &amp; ziehen).<br>3. Text einfügen – Zeilenumbrüche, Leerzeilen und Einrückungen bleiben erhalten.<br>4. „Handschrift erzeugen" (<kbd>⌘</kbd>+<kbd>Enter</kbd>).<br>5. „PDF speichern".</p>
+      <p class="hint">Kästen lassen sich verschieben und an der Ecke unten rechts in der Größe ändern. <kbd>Entf</kbd> löscht den markierten Kasten.</p>
+      <p class="hint">Text aus dem PDF kopieren: oben auf „Text markieren" (<kbd>T</kbd>) umschalten, Text markieren, <kbd>⌘</kbd>+<kbd>C</kbd>. Zurück zum Kastenzeichnen mit <kbd>B</kbd>.</p>
+    </div>
+    <div id="boxui" hidden>
+      <h2>Text</h2>
+      <textarea id="text" placeholder="Text hier einfügen …"></textarea>
+      <div class="warn" id="overflow" hidden>Der Text passt nicht ganz in den Kasten – Kasten vergrößern oder Schrift kleiner stellen.</div>
+      <div class="actions">
+        <button id="gen" class="primary">Handschrift erzeugen</button>
+        <button id="del" class="danger">Kasten löschen</button>
+      </div>
+      <div class="hint" id="dirtyhint" hidden style="margin-top:6px;color:var(--accent)">Änderungen noch nicht übernommen – „Aktualisieren" klicken.</div>
+      <h2 style="margin-top:20px">Schriftstil</h2>
+      <div class="styles" id="styles"></div>
+      <div class="row"><label>Sauberkeit</label><input id="bias" type="range" min="0.2" max="2" step="0.05"><span class="val" id="biasv"></span></div>
+      <div class="row"><label title="0 = schnurgerade Zeilen, höher = schiefer und welliger">Krumme Zeilen</label><input id="nat" type="range" min="0" max="1.5" step="0.05"><span class="val" id="natv"></span></div>
+      <div class="row"><label>Schriftgröße</label><input id="lh" type="range" min="8" max="48" step="0.5"><span class="val" id="lhv"></span></div>
+      <div class="row"><label title="Abstand von Zeile zu Zeile, als Vielfaches der Schriftgröße">Zeilenabstand</label><input id="sp" type="range" min="0.7" max="2.5" step="0.05"><span class="val" id="spv"></span></div>
+      <div class="row"><label></label><label style="width:auto;color:var(--ink)"><input id="autofit" type="checkbox"> automatisch verkleinern, wenn nötig</label></div>
+      <div class="row"><label>Strichstärke</label><input id="sw" type="range" min="0.3" max="2.5" step="0.05"><span class="val" id="swv"></span></div>
+      <div class="row"><label>Farbe</label><div class="colors" id="colors"></div><input id="colorpick" type="color" style="width:30px;height:26px;border:none;padding:0;background:none"></div>
+      <p class="hint" style="margin-top:16px">Jedes Erzeugen fällt etwas anders aus – einfach nochmal klicken, bis es gefällt. Hinweis: Das Modell kennt kein großes Q/X/Z und kein ß; diese werden als q/x/z bzw. ss geschrieben.</p>
+    </div>
+  </aside>
+</main>
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
+const $ = (id) => document.getElementById(id);
+const SVGNS = "http://www.w3.org/2000/svg";
+const CURSIVE = { 11: "Schreibschrift", 1: "halb verbunden", 0: "halb verbunden", 2: "verbunden, wackelig" };
+const COLORS = ["#1a2a7a", "#0b3fb3", "#111111", "#2b2b2b", "#7a1a1a"];
+
+let doc = null, pdf = null, zoom = 1.3, pageEls = [];
+let boxes = [], selected = null, nextId = 1;
+let defaults = { style: 11, bias: 0.9, lineHeight: 24, autofit: true, natural: 0.6, spacing: 1.0, color: "#1a2a7a", width: 0.9 };
+
+// ---------------------------------------------------------------- PDF laden
+$("file").onchange = (e) => e.target.files[0] && openFile(e.target.files[0]);
+const viewer = $("viewer");
+viewer.addEventListener("dragover", (e) => { e.preventDefault(); $("drop")?.classList.add("over"); });
+viewer.addEventListener("dragleave", () => $("drop")?.classList.remove("over"));
+viewer.addEventListener("drop", (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) openFile(f); });
+
+async function openFile(f) {
+  if (boxes.some(b => b.strokes) && !confirm("Neues PDF öffnen? Nicht gespeicherte Handschrift geht verloren.")) return;
+  status("Lade PDF …");
+  const fd = new FormData(); fd.append("file", f);
+  const r = await fetch("/api/upload", { method: "POST", body: fd });
+  const j = await r.json();
+  if (!r.ok) { alert(j.error || "Fehler beim Laden"); status(""); return; }
+  doc = j; boxes = []; selected = null;
+  $("docname").textContent = j.name;
+  $("save").disabled = false;
+  pdf = await pdfjsLib.getDocument("/api/pdf/" + j.id).promise;
+  await renderPages();
+  showPanel();
+  status(j.repaired ? "Textkodierung des PDFs repariert ✓" : "");
+}
+
+async function renderPages() {
+  viewer.innerHTML = ""; pageEls = [];
+  for (let i = 0; i < pdf.numPages; i++) {
+    const pg = await pdf.getPage(i + 1);
+    const vp = pg.getViewport({ scale: 1 });
+    const w = doc.pages[i]?.w ?? vp.width, h = doc.pages[i]?.h ?? vp.height;
+    const el = document.createElement("div"); el.className = "page";
+    el.style.width = w * zoom + "px"; el.style.height = h * zoom + "px";
+    const no = document.createElement("div"); no.className = "pno"; no.textContent = "Seite " + (i + 1);
+    const canvas = document.createElement("canvas");
+    const dpr = window.devicePixelRatio || 1;
+    const v2 = pg.getViewport({ scale: zoom * dpr });
+    canvas.width = v2.width; canvas.height = v2.height;
+    const svg = document.createElementNS(SVGNS, "svg");
+    svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+    svg.setAttribute("preserveAspectRatio", "none");
+    const tl = document.createElement("div"); tl.className = "textLayer";
+    tl.style.setProperty("--scale-factor", zoom);
+    el.append(no, canvas, tl, svg); viewer.append(el);
+    pageEls.push({ el, svg, w, h });
+    pg.render({ canvasContext: canvas.getContext("2d"), viewport: v2 });
+    pg.getTextContent().then(tc => {
+      pdfjsLib.renderTextLayer({ textContentSource: tc, container: tl,
+                                 viewport: pg.getViewport({ scale: zoom }), textDivs: [] });
+    });
+    attachDrawing(svg, i);
+  }
+  boxes.forEach(drawBox);
+}
+
+$("zoomin").onclick = () => setZoom(zoom * 1.2);
+$("zoomout").onclick = () => setZoom(zoom / 1.2);
+async function setZoom(z) { if (!pdf) return; zoom = Math.max(.4, Math.min(4, z)); const st = viewer.scrollTop; await renderPages(); viewer.scrollTop = st; }
+
+// ---------------------------------------------------------------- Modus: Kasten / Text markieren
+function setMode(text) {
+  document.body.classList.toggle("textmode", text);
+  $("modetext").classList.toggle("on", text); $("modebox").classList.toggle("on", !text);
+  if (!text) window.getSelection()?.removeAllRanges();
+}
+$("modebox").onclick = () => setMode(false);
+$("modetext").onclick = () => setMode(true);
+document.addEventListener("keydown", (e) => {
+  if (["TEXTAREA", "INPUT"].includes(document.activeElement.tagName) || e.metaKey || e.ctrlKey) return;
+  if (e.key === "t" || e.key === "T") setMode(true);
+  if (e.key === "b" || e.key === "B") setMode(false);
+});
+
+// ---------------------------------------------------------------- Kästen zeichnen / bewegen
+function svgPoint(svg, e) {
+  const r = svg.getBoundingClientRect(), vb = svg.viewBox.baseVal;
+  return { x: (e.clientX - r.left) / r.width * vb.width, y: (e.clientY - r.top) / r.height * vb.height };
+}
+
+function attachDrawing(svg, pageIdx) {
+  svg.addEventListener("pointerdown", (e) => {
+    if (e.target.closest(".box")) return;
+    const p0 = svgPoint(svg, e);
+    const r = document.createElementNS(SVGNS, "rect"); r.setAttribute("class", "drawing"); svg.append(r);
+    svg.setPointerCapture(e.pointerId);
+    const move = (ev) => {
+      const p = svgPoint(svg, ev);
+      r.setAttribute("x", Math.min(p0.x, p.x)); r.setAttribute("y", Math.min(p0.y, p.y));
+      r.setAttribute("width", Math.abs(p.x - p0.x)); r.setAttribute("height", Math.abs(p.y - p0.y));
+    };
+    const up = (ev) => {
+      svg.removeEventListener("pointermove", move); svg.removeEventListener("pointerup", up);
+      const p = svgPoint(svg, ev); r.remove();
+      const w = Math.abs(p.x - p0.x), h = Math.abs(p.y - p0.y);
+      if (w < 15 || h < 8) { select(null); return; }
+      const b = { id: nextId++, page: pageIdx, x: Math.min(p0.x, p.x), y: Math.min(p0.y, p.y), w, h,
+                  text: "", strokes: null, overflow: false, ...defaults };
+      boxes.push(b); drawBox(b); select(b);
+      setTimeout(() => $("text").focus(), 0);
+    };
+    svg.addEventListener("pointermove", move); svg.addEventListener("pointerup", up);
+  });
+}
+
+function drawBox(b) {
+  const svg = pageEls[b.page]?.svg; if (!svg) return;
+  let g = svg.querySelector(`g[data-id="${b.id}"]`);
+  if (!g) {
+    g = document.createElementNS(SVGNS, "g"); g.dataset.id = b.id; svg.append(g);
+    g.innerHTML = `<rect class="frame"/><path class="ink"/><rect class="handle"/><text class="busy"></text>`;
+    g.querySelector(".frame").addEventListener("pointerdown", (e) => startMove(e, b, svg));
+    g.querySelector(".handle").addEventListener("pointerdown", (e) => startResize(e, b, svg));
+  }
+  g.setAttribute("class", "box" + (b === selected ? " sel" : "") + (b.overflow ? " overflow" : ""));
+  const f = g.querySelector(".frame");
+  f.setAttribute("x", b.x); f.setAttribute("y", b.y); f.setAttribute("width", b.w); f.setAttribute("height", b.h);
+  const hs = 8 / zoom, hd = g.querySelector(".handle");
+  hd.setAttribute("x", b.x + b.w - hs / 2); hd.setAttribute("y", b.y + b.h - hs / 2);
+  hd.setAttribute("width", hs); hd.setAttribute("height", hs);
+  const ink = g.querySelector(".ink");
+  ink.setAttribute("d", strokesToPath(b.strokes));
+  ink.setAttribute("stroke", b.color); ink.setAttribute("stroke-width", b.width);
+  const t = g.querySelector(".busy");
+  t.setAttribute("x", b.x + 4); t.setAttribute("y", b.y - 4); t.setAttribute("font-size", 11 / zoom);
+  t.textContent = b.busy ? "schreibe …" : "";
+}
+
+function strokesToPath(strokes) {
+  if (!strokes) return "";
+  return strokes.map(s => "M" + s.map(p => p[0].toFixed(2) + " " + p[1].toFixed(2)).join("L")).join("");
+}
+
+function startMove(e, b, svg) {
+  e.stopPropagation(); select(b);
+  const p0 = svgPoint(svg, e), ox = b.x, oy = b.y, orig = b.strokes;
+  svg.setPointerCapture(e.pointerId);
+  const move = (ev) => {
+    const p = svgPoint(svg, ev), dx = p.x - p0.x, dy = p.y - p0.y;
+    b.x = ox + dx; b.y = oy + dy;
+    b.strokes = orig && orig.map(s => s.map(q => [q[0] + dx, q[1] + dy]));
+    drawBox(b);
+  };
+  const up = () => { svg.removeEventListener("pointermove", move); svg.removeEventListener("pointerup", up); };
+  svg.addEventListener("pointermove", move); svg.addEventListener("pointerup", up);
+}
+
+function startResize(e, b, svg) {
+  e.stopPropagation();
+  svg.setPointerCapture(e.pointerId);
+  const move = (ev) => {
+    const p = svgPoint(svg, ev);
+    b.w = Math.max(20, p.x - b.x); b.h = Math.max(10, p.y - b.y); drawBox(b);
+  };
+  const up = () => {
+    svg.removeEventListener("pointermove", move); svg.removeEventListener("pointerup", up);
+    if (b.strokes) { b.dirty = true; if (b === selected) showPanel(); }
+  };
+  svg.addEventListener("pointermove", move); svg.addEventListener("pointerup", up);
+}
+
+function select(b) {
+  const prev = selected; selected = b;
+  if (prev) drawBox(prev);
+  if (b) drawBox(b);
+  showPanel();
+}
+
+// ---------------------------------------------------------------- Seitenleiste
+function showPanel() {
+  $("nobox").hidden = !!selected; $("boxui").hidden = !selected;
+  if (!selected) return;
+  const b = selected;
+  $("text").value = b.text;
+  $("bias").value = b.bias; $("biasv").textContent = (+b.bias).toFixed(2);
+  $("nat").value = b.natural ?? 0.6; $("natv").textContent = (+(b.natural ?? 0.6)).toFixed(2);
+  $("sp").value = b.spacing ?? 1; $("spv").textContent = (+(b.spacing ?? 1)).toFixed(2) + "×";
+  $("lh").value = b.lineHeight; $("lhv").textContent = (+b.lineHeight).toFixed(1);
+  $("autofit").checked = b.autofit;
+  $("sw").value = b.width; $("swv").textContent = (+b.width).toFixed(2);
+  $("colorpick").value = b.color;
+  $("overflow").hidden = !b.overflow;
+  document.querySelectorAll("#styles button").forEach(x => x.classList.toggle("on", +x.dataset.s === b.style));
+  document.querySelectorAll("#colors button").forEach(x => x.classList.toggle("on", x.dataset.c === b.color));
+  const g = $("gen");
+  g.disabled = !!b.busy;
+  g.textContent = b.busy ? "⏳ Schreibe …" : (b.dirty ? "↻ Aktualisieren" : (b.strokes ? "↻ Neu erzeugen" : "Handschrift erzeugen"));
+  g.classList.toggle("dirty", !!b.dirty && !b.busy);
+  $("dirtyhint").hidden = !b.dirty || !!b.busy;
+}
+
+function setProp(k, v, regen) {
+  if (!selected) return;
+  selected[k] = v; defaults[k] = v;
+  if (regen && selected.strokes) selected.dirty = true;  // erst bei Klick auf „Aktualisieren"
+  drawBox(selected); showPanel();
+}
+
+$("text").oninput = () => { if (selected) { selected.text = $("text").value; if (selected.strokes && !selected.dirty) { selected.dirty = true; showPanel(); } } };
+$("text").onkeydown = (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); selected && generate(selected); } };
+$("gen").onclick = () => selected && generate(selected);
+$("del").onclick = () => deleteSelected();
+$("bias").oninput = () => $("biasv").textContent = (+$("bias").value).toFixed(2);
+$("bias").onchange = () => setProp("bias", +$("bias").value, true);
+$("nat").oninput = () => $("natv").textContent = (+$("nat").value).toFixed(2);
+$("nat").onchange = () => setProp("natural", +$("nat").value, true);
+$("sp").oninput = () => $("spv").textContent = (+$("sp").value).toFixed(2) + "×";
+$("sp").onchange = () => setProp("spacing", +$("sp").value, true);
+$("lh").oninput = () => $("lhv").textContent = (+$("lh").value).toFixed(1);
+$("lh").onchange = () => setProp("lineHeight", +$("lh").value, true);
+$("autofit").onchange = () => setProp("autofit", $("autofit").checked, true);
+$("sw").oninput = () => setProp("width", +$("sw").value, false);
+$("colorpick").oninput = () => setProp("color", $("colorpick").value, false);
+COLORS.forEach(c => {
+  const btn = document.createElement("button"); btn.style.background = c; btn.dataset.c = c;
+  btn.title = c; btn.onclick = () => setProp("color", c, false); $("colors").append(btn);
+});
+
+function deleteSelected() {
+  if (!selected) return;
+  pageEls[selected.page]?.svg.querySelector(`g[data-id="${selected.id}"]`)?.remove();
+  boxes = boxes.filter(b => b !== selected); selected = null; showPanel();
+}
+document.addEventListener("keydown", (e) => {
+  if ((e.key === "Delete" || e.key === "Backspace") && selected && !["TEXTAREA", "INPUT"].includes(document.activeElement.tagName)) {
+    e.preventDefault(); deleteSelected();
+  }
+});
+
+// Stil-Vorschau
+(function buildStyles() {
+  const order = [11, 1, 0, 3, 4, 5, 6, 7, 8, 9, 10, 12, 2];
+  for (const s of order) {
+    const btn = document.createElement("button"); btn.dataset.s = s;
+    btn.innerHTML = `<span>${s}</span><svg viewBox="0 0 260 40" preserveAspectRatio="xMinYMid meet"><path fill="none" stroke="#1a2a7a" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/></svg>` + (CURSIVE[s] ? `<span class="tag">${CURSIVE[s]}</span>` : "");
+    btn.onclick = () => setProp("style", s, true);
+    $("styles").append(btn);
+  }
+  (async () => {
+    for (const s of order) {
+      try {
+        const j = await (await fetch("/api/style_preview/" + s)).json();
+        const btn = document.querySelector(`#styles button[data-s="${s}"] path`);
+        btn.setAttribute("d", strokesToPath(j.strokes));
+        const xs = j.strokes.flat().map(p => p[0]), ys = j.strokes.flat().map(p => p[1]);
+        const svg = btn.parentNode, minx = Math.min(...xs), miny = Math.min(...ys);
+        svg.setAttribute("viewBox", `${minx - 2} ${miny - 2} ${Math.max(...xs) - minx + 4} ${Math.max(...ys) - miny + 4}`);
+      } catch (e) {}
+    }
+  })();
+})();
+
+// ---------------------------------------------------------------- Erzeugen & Speichern
+async function generate(b) {
+  if (!b.text.trim()) { b.strokes = null; b.overflow = false; drawBox(b); showPanel(); return; }
+  const token = (b.token = (b.token || 0) + 1);
+  b.busy = true; drawBox(b); if (b === selected) showPanel();
+  status("Handschrift wird erzeugt …");
+  try {
+    const r = await fetch("/api/generate", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: b.text, box: [b.x, b.y, b.w, b.h], style: b.style, bias: b.bias,
+                             line_height: b.lineHeight, autofit: b.autofit, natural: b.natural ?? 0.6, spacing: b.spacing ?? 1 })
+    });
+    const j = await r.json();
+    if (token !== b.token) return;
+    if (!r.ok) throw new Error(j.error || "Fehler");
+    b.dirty = false;
+    b.strokes = j.strokes; b.overflow = j.overflow; b.usedLineHeight = j.line_height;
+    status(b.autofit && j.line_height < b.lineHeight - 0.1 ? `Schriftgröße automatisch auf ${j.line_height.toFixed(1)} verkleinert` : "");
+  } catch (err) {
+    status(""); alert("Fehler beim Erzeugen: " + err.message);
+  } finally {
+    if (token === b.token) { b.busy = false; drawBox(b); if (b === selected) showPanel(); }
+  }
+}
+
+$("save").onclick = async () => {
+  if (!doc) return;
+  const items = boxes.filter(b => b.strokes).map(b => ({ page: b.page, strokes: b.strokes, color: b.color, width: b.width }));
+  if (!items.length && !confirm("Es wurde noch keine Handschrift erzeugt. Trotzdem speichern?")) return;
+  status("Speichere …");
+  const r = await fetch("/api/export", { method: "POST", headers: { "Content-Type": "application/json" },
+                                          body: JSON.stringify({ id: doc.id, name: doc.name, items }) });
+  if (!r.ok) { alert("Speichern fehlgeschlagen"); status(""); return; }
+  const blob = await r.blob();
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+  a.download = (doc.name || "dokument.pdf").replace(/\.pdf$/i, "") + "_handschrift.pdf";
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  status("Gespeichert ✓");
+};
+
+function status(t) { $("status").textContent = t; }
+</script>
+</body>
+</html>

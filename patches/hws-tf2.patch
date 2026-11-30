@@ -1,0 +1,245 @@
+diff --git a/demo.py b/demo.py
+index 52103e5..332509b 100644
+--- a/demo.py
++++ b/demo.py
+@@ -74,7 +74,7 @@ class Hand(object):
+         if styles is not None:
+             for i, (cs, style) in enumerate(zip(lines, styles)):
+                 x_p = np.load('styles/style-{}-strokes.npy'.format(style))
+-                c_p = np.load('styles/style-{}-chars.npy'.format(style)).tostring().decode('utf-8')
++                c_p = np.load('styles/style-{}-chars.npy'.format(style)).tobytes().decode('utf-8')
+ 
+                 c_p = str(c_p) + " " + cs
+                 c_p = drawing.encode_ascii(c_p)
+diff --git a/rnn.py b/rnn.py
+index 8e93222..ae54776 100644
+--- a/rnn.py
++++ b/rnn.py
+@@ -2,7 +2,8 @@ from __future__ import print_function
+ import os
+ 
+ import numpy as np
+-import tensorflow as tf
++import tensorflow.compat.v1 as tf
++tf.disable_v2_behavior()
+ 
+ import drawing
+ from data_frame import DataFrame
+@@ -137,13 +138,14 @@ class rnn(TFBaseModel):
+             tf.zeros([self.num_samples, 2]),
+             tf.ones([self.num_samples, 1]),
+         ], axis=1)
+-        return rnn_free_run(
++        out = rnn_free_run(
+             cell=cell,
+             sequence_length=self.sample_tsteps,
+             initial_state=initial_state,
+             initial_input=initial_input,
+             scope='rnn'
+-        )[1]
++        )
++        return out[1], out[0].phi
+ 
+     def primed_sample(self, cell):
+         initial_state = cell.zero_state(self.num_samples, dtype=tf.float32)
+@@ -155,12 +157,13 @@ class rnn(TFBaseModel):
+             initial_state=initial_state,
+             scope='rnn'
+         )[1]
+-        return rnn_free_run(
++        out = rnn_free_run(
+             cell=cell,
+             sequence_length=self.sample_tsteps,
+             initial_state=primed_state,
+             scope='rnn'
+-        )[1]
++        )
++        return out[1], out[0].phi
+ 
+     def calculate_loss(self):
+         self.x = tf.placeholder(tf.float32, [None, None, 3])
+@@ -198,7 +201,7 @@ class rnn(TFBaseModel):
+         pis, mus, sigmas, rhos, es = self.parse_parameters(params)
+         sequence_loss, self.loss = self.NLL(self.y, self.x_len, pis, mus, sigmas, rhos, es)
+ 
+-        self.sampled_sequence = tf.cond(
++        self.sampled_sequence, self.sampled_phi = tf.cond(
+             self.prime,
+             lambda: self.primed_sample(cell),
+             lambda: self.sample(cell)
+diff --git a/rnn_cell.py b/rnn_cell.py
+index a85a22e..7fcaeb9 100644
+--- a/rnn_cell.py
++++ b/rnn_cell.py
+@@ -1,7 +1,7 @@
+ from collections import namedtuple
+ 
+-import tensorflow as tf
+-import tensorflow.contrib.distributions as tfd
++import tensorflow.compat.v1 as tf
++tf.disable_v2_behavior()
+ import numpy as np
+ 
+ from tf_utils import dense_layer, shape
+@@ -77,7 +77,7 @@ class LSTMAttentionCell(tf.nn.rnn_cell.RNNCell):
+ 
+             # lstm 1
+             s1_in = tf.concat([state.w, inputs], axis=1)
+-            cell1 = tf.contrib.rnn.LSTMCell(self.lstm_size)
++            cell1 = tf.nn.rnn_cell.LSTMCell(self.lstm_size)
+             s1_out, s1_state = cell1(s1_in, state=(state.c1, state.h1))
+ 
+             # attention
+@@ -101,12 +101,12 @@ class LSTMAttentionCell(tf.nn.rnn_cell.RNNCell):
+ 
+             # lstm 2
+             s2_in = tf.concat([inputs, s1_out, w], axis=1)
+-            cell2 = tf.contrib.rnn.LSTMCell(self.lstm_size)
++            cell2 = tf.nn.rnn_cell.LSTMCell(self.lstm_size)
+             s2_out, s2_state = cell2(s2_in, state=(state.c2, state.h2))
+ 
+             # lstm 3
+             s3_in = tf.concat([inputs, s2_out, w], axis=1)
+-            cell3 = tf.contrib.rnn.LSTMCell(self.lstm_size)
++            cell3 = tf.nn.rnn_cell.LSTMCell(self.lstm_size)
+             s3_out, s3_state = cell3(s3_in, state=(state.c3, state.h3))
+ 
+             new_state = LSTMAttentionCellState(
+@@ -137,13 +137,12 @@ class LSTMAttentionCell(tf.nn.rnn_cell.RNNCell):
+         covar_matrix = tf.stack(covar_matrix, axis=2)
+         covar_matrix = tf.reshape(covar_matrix, (self.batch_size, self.num_output_mixture_components, 2, 2))
+ 
+-        mvn = tfd.MultivariateNormalFullCovariance(loc=mus, covariance_matrix=covar_matrix)
+-        b = tfd.Bernoulli(probs=es)
+-        c = tfd.Categorical(probs=pis)
+-
+-        sampled_e = b.sample()
+-        sampled_coords = mvn.sample()
+-        sampled_idx = c.sample()
++        # manual sampling (tf.contrib.distributions is gone in TF2)
++        sampled_e = tf.cast(tf.random.uniform(tf.shape(es)) < es, tf.int32)
++        chol = tf.linalg.cholesky(covar_matrix)
++        eps = tf.random.normal(tf.shape(mus))
++        sampled_coords = mus + tf.squeeze(tf.matmul(chol, tf.expand_dims(eps, -1)), -1)
++        sampled_idx = tf.cast(tf.squeeze(tf.random.categorical(tf.log(pis + 1e-12), 1), 1), tf.int32)
+ 
+         idx = tf.stack([tf.range(self.batch_size), sampled_idx], axis=1)
+         coords = tf.gather_nd(sampled_coords, idx)
+@@ -155,7 +154,7 @@ class LSTMAttentionCell(tf.nn.rnn_cell.RNNCell):
+         past_final_char = char_idx >= self.attention_values_lengths
+         output = self.output_function(state)
+         es = tf.cast(output[:, 2], tf.int32)
+-        is_eos = tf.equal(es, np.ones_like(es))
++        is_eos = tf.equal(es, tf.ones_like(es))
+         return tf.logical_or(tf.logical_and(final_char, is_eos), past_final_char)
+ 
+     def _parse_parameters(self, gmm_params, eps=1e-8, sigma_eps=1e-4):
+diff --git a/rnn_ops.py b/rnn_ops.py
+index c202236..53dc47e 100644
+--- a/rnn_ops.py
++++ b/rnn_ops.py
+@@ -6,11 +6,23 @@ from tensorflow.python.ops import control_flow_ops
+ from tensorflow.python.ops import math_ops
+ from tensorflow.python.ops import tensor_array_ops
+ from tensorflow.python.ops import variable_scope as vs
+-from tensorflow.python.ops.rnn_cell_impl import _concat, _like_rnncell
+-from tensorflow.python.ops.rnn import _maybe_tensor_shape_from_tensor
++from tensorflow.python.ops.rnn_cell_impl import _concat
++
++
++def _like_rnncell(cell):
++    return all(hasattr(cell, a) for a in ('output_size', 'state_size', '__call__'))
++
++
++def _maybe_tensor_shape_from_tensor(shape):
++    if isinstance(shape, tf.Tensor):
++        return tensor_shape.as_shape(tensor_util.constant_value(shape))
++    return shape
+ from tensorflow.python.util import nest
+ from tensorflow.python.framework import tensor_shape
+ from tensorflow.python.eager import context
++import tensorflow.compat.v1 as tf
++tf_cond = tf.cond
++from tensorflow.python.framework import tensor_util
+ 
+ 
+ def raw_rnn(cell, loop_fn, parallel_iterations=None, swap_memory=False, scope=None):
+@@ -37,7 +49,7 @@ def raw_rnn(cell, loop_fn, parallel_iterations=None, swap_memory=False, scope=No
+     # determined by the parent scope, or is set to place the cached
+     # Variable using the same placement as for the rest of the RNN.
+     with vs.variable_scope(scope or "rnn") as varscope:
+-        if context.in_graph_mode():
++        if not context.executing_eagerly():
+             if varscope.caching_device is None:
+                 varscope.set_caching_device(lambda op: op.device)
+ 
+@@ -158,7 +170,7 @@ def raw_rnn(cell, loop_fn, parallel_iterations=None, swap_memory=False, scope=No
+             return (next_time, elements_finished, next_input, state_ta,
+                     emit_ta, next_state, loop_state)
+ 
+-        returned = control_flow_ops.while_loop(
++        returned = tf.while_loop(
+             condition, body, loop_vars=[
+                 time, elements_finished, next_input, state_ta,
+                 emit_ta, state, loop_state],
+@@ -195,7 +207,7 @@ def rnn_teacher_force(inputs, cell, sequence_length, initial_state, scope='dynam
+         elements_finished = time >= sequence_length
+         finished = math_ops.reduce_all(elements_finished)
+ 
+-        next_input = control_flow_ops.cond(
++        next_input = tf_cond(
+             finished,
+             lambda: array_ops.zeros([array_ops.shape(inputs)[1], inputs.shape.as_list()[2]], dtype=dtypes.float32),
+             lambda: inputs_ta.read(time)
+@@ -233,7 +245,7 @@ def rnn_free_run(cell, initial_state, sequence_length, initial_input=None, scope
+         )
+         finished = math_ops.reduce_all(elements_finished)
+ 
+-        next_input = control_flow_ops.cond(
++        next_input = tf_cond(
+             finished,
+             lambda: array_ops.zeros_like(initial_input),
+             lambda: initial_input if cell_output is None else cell.output_function(next_cell_state)
+diff --git a/tf_base_model.py b/tf_base_model.py
+index b9e87bb..39a4799 100644
+--- a/tf_base_model.py
++++ b/tf_base_model.py
+@@ -7,7 +7,8 @@ import pprint as pp
+ import time
+ 
+ import numpy as np
+-import tensorflow as tf
++import tensorflow.compat.v1 as tf
++tf.disable_v2_behavior()
+ 
+ from tf_utils import shape
+ 
+diff --git a/tf_utils.py b/tf_utils.py
+index bf4567e..fa1f667 100644
+--- a/tf_utils.py
++++ b/tf_utils.py
+@@ -1,4 +1,5 @@
+-import tensorflow as tf
++import tensorflow.compat.v1 as tf
++tf.disable_v2_behavior()
+ 
+ 
+ def dense_layer(inputs, output_units, bias=True, activation=None, batch_norm=None,
+@@ -17,7 +18,7 @@ def dense_layer(inputs, output_units, bias=True, activation=None, batch_norm=Non
+     with tf.variable_scope(scope, reuse=reuse):
+         W = tf.get_variable(
+             name='weights',
+-            initializer=tf.contrib.layers.variance_scaling_initializer(),
++            initializer=tf.variance_scaling_initializer(scale=2.0),
+             shape=[shape(inputs, -1), output_units]
+         )
+         z = tf.matmul(inputs, W)
+@@ -57,7 +58,7 @@ def time_distributed_dense_layer(
+     with tf.variable_scope(scope, reuse=reuse):
+         W = tf.get_variable(
+             name='weights',
+-            initializer=tf.contrib.layers.variance_scaling_initializer(),
++            initializer=tf.variance_scaling_initializer(scale=2.0),
+             shape=[shape(inputs, -1), output_units]
+         )
+         z = tf.einsum('ijk,kl->ijl', inputs, W)
