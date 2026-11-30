@@ -54,7 +54,7 @@ Prüfen mit `python3.11 --version` (Windows: `py -3.11 --version`).
 **macOS / Linux** (Terminal):
 
 ```bash
-git clone https://github.com/<DEIN-NAME>/JuleText.git
+git clone https://github.com/hgrabows/JuleText.git
 cd JuleText
 python3.11 -m venv .venv
 .venv/bin/pip install -r requirements.txt
@@ -64,7 +64,7 @@ python3.11 -m venv .venv
 **Windows** (Eingabeaufforderung oder PowerShell):
 
 ```bat
-git clone https://github.com/<DEIN-NAME>/JuleText.git
+git clone https://github.com/hgrabows/JuleText.git
 cd JuleText
 py -3.11 -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
@@ -75,7 +75,7 @@ py -3.11 -m venv .venv
 <summary><b>Variante mit uv (holt Python 3.11 automatisch)</b></summary>
 
 ```bash
-git clone https://github.com/<DEIN-NAME>/JuleText.git
+git clone https://github.com/hgrabows/JuleText.git
 cd JuleText
 uv venv -p 3.11 .venv
 uv pip install -p .venv -r requirements.txt
@@ -145,7 +145,7 @@ markieren, `⌘/Strg + C`. Zurück zum Kastenzeichnen mit `B`.
 
 ## Rechtliches
 
-Der Code dieses Projekts steht unter der in `LICENSE` genannten Lizenz.
+Der Code dieses Projekts steht unter der [MIT-Lizenz](LICENSE).
 
 Das Handschrift-Modell (Code und trainierte Gewichte) stammt von
 [sjvasquez/handwriting-synthesis](https://github.com/sjvasquez/handwriting-synthesis).
