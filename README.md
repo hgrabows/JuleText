@@ -26,7 +26,26 @@ Alles läuft lokal auf deinem Rechner – kein Text verlässt den Computer.
 
 ## Installation
 
-### Voraussetzungen
+### Am einfachsten: von einem KI-Assistenten installieren lassen
+
+Wer [Claude Code](https://claude.com/claude-code), Codex oder einen ähnlichen
+Coding-Assistenten nutzt: Projekt herunterladen, im Ordner `JuleText` den Assistenten
+starten und diesen Satz eingeben:
+
+```text
+Installiere JuleText nach der Anleitung in AGENTS.md und prüfe, ob es funktioniert.
+```
+
+Der Assistent findet die passende Python-Version, richtet alles ein, lädt das Modell
+und testet die Installation. Die genauen Schritte für Assistenten stehen in
+[AGENTS.md](AGENTS.md) (Claude Code liest sie über `CLAUDE.md` automatisch mit).
+
+Projekt herunterladen geht mit `git clone https://github.com/hgrabows/JuleText.git`
+oder auf GitHub über **Code → Download ZIP** (dann entpacken).
+
+### Von Hand installieren
+
+#### Voraussetzungen
 
 | | |
 |---|---|
@@ -49,43 +68,95 @@ Läuft auf macOS (Intel und Apple Silicon), Windows und Linux.
 Prüfen mit `python3.11 --version` (Windows: `py -3.11 --version`).
 </details>
 
-### Schritt für Schritt
+#### Schritt für Schritt
 
-**macOS / Linux** (Terminal):
+Die Installation besteht aus **vier Schritten** und dauert je nach Internet 5–15 Minuten.
+Alle Befehle werden in einem Terminal eingegeben (macOS: Programm „Terminal";
+Windows: „Eingabeaufforderung" oder „PowerShell"; Linux: beliebiges Terminal).
+
+##### 1. Projekt herunterladen
 
 ```bash
 git clone https://github.com/hgrabows/JuleText.git
 cd JuleText
-python3.11 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-.venv/bin/python setup_model.py
 ```
 
-**Windows** (Eingabeaufforderung oder PowerShell):
+Alle weiteren Befehle werden **in diesem Ordner `JuleText`** ausgeführt.
 
-```bat
-git clone https://github.com/hgrabows/JuleText.git
-cd JuleText
-py -3.11 -m venv .venv
-.venv\Scripts\pip install -r requirements.txt
-.venv\Scripts\python setup_model.py
+##### 2. Python-Umgebung anlegen
+
+Eine eigene Umgebung (`.venv`) sorgt dafür, dass nichts an deiner restlichen
+Python-Installation verändert wird.
+
+| macOS / Linux | Windows |
+|---|---|
+| `python3.11 -m venv .venv` | `py -3.11 -m venv .venv` |
+
+##### 3. Abhängigkeiten installieren (ca. 600 MB, u. a. TensorFlow)
+
+| macOS / Linux | Windows |
+|---|---|
+| `.venv/bin/pip install -r requirements.txt` | `.venv\Scripts\pip install -r requirements.txt` |
+
+##### 4. Handschrift-Modell herunterladen ⚠️ Pflicht
+
+Das eigentliche Handschrift-Modell ist **nicht** in diesem Repository enthalten
+(Begründung unter [Rechtliches](#rechtliches)). Dieser Schritt lädt es einmalig vom
+Original-Projekt [sjvasquez/handwriting-synthesis](https://github.com/sjvasquez/handwriting-synthesis)
+herunter (ca. 85 MB), legt es im Unterordner `hws/` ab und passt es an TensorFlow 2 an:
+
+| macOS / Linux | Windows |
+|---|---|
+| `.venv/bin/python setup_model.py` | `.venv\Scripts\python setup_model.py` |
+
+So sieht es aus, wenn alles geklappt hat:
+
+```text
+1/3  Lade handwriting-synthesis von GitHub (ca. 85 MB) …
+2/3  Passe Code an TensorFlow 2 an …
+3/3  Prüfe Dateien …
+
+Fertig. Starten mit:  python app.py
 ```
+
+Ohne diesen Schritt startet JuleText nicht, sondern meldet:
+`Das Handschrift-Modell fehlt. Bitte zuerst ausführen: python setup_model.py`
+
+**Fertig!** Weiter mit [Starten](#starten).
 
 <details>
-<summary><b>Variante mit uv (holt Python 3.11 automatisch)</b></summary>
+<summary><b>Alternative: alles mit uv (holt Python 3.11 automatisch, schneller)</b></summary>
+
+Wenn [uv](https://docs.astral.sh/uv/) installiert ist, ersetzen die folgenden Befehle
+die Schritte 2–4 (Python muss dann nicht separat installiert werden):
 
 ```bash
-git clone https://github.com/hgrabows/JuleText.git
-cd JuleText
 uv venv -p 3.11 .venv
 uv pip install -p .venv -r requirements.txt
 .venv/bin/python setup_model.py        # Windows: .venv\Scripts\python setup_model.py
 ```
 </details>
 
-`setup_model.py` lädt das Handschrift-Modell (ca. 85 MB) von GitHub und passt es an
-TensorFlow 2 an. Das Original wird nicht in diesem Repository mitgeliefert, weil es
-keine Lizenz hat (siehe [Rechtliches](#rechtliches)).
+### Probleme bei der Installation
+
+| Meldung / Problem | Lösung |
+|---|---|
+| `python3.11: command not found` bzw. `py -3.11` findet nichts | Python 3.11 installieren (siehe oben) oder die uv-Variante nutzen |
+| `No matching distribution found for tensorflow==2.15.1` | Falsche Python-Version (3.12+). Ordner `.venv` löschen und Schritt 2 mit Python 3.11 wiederholen |
+| `Fehler: 'git' wurde nicht gefunden` | [Git installieren](https://git-scm.com/downloads), Terminal neu öffnen, Schritt 4 wiederholen |
+| `Ordner 'hws' existiert, ist aber unvollständig` | Download wurde abgebrochen: Ordner `hws` löschen und Schritt 4 wiederholen |
+| `Modell ist bereits eingerichtet` | Alles gut – Schritt 4 wurde schon erledigt |
+| Netzwerkfehler beim Download | Internetverbindung prüfen und Schritt 4 wiederholen |
+
+### Aktualisieren
+
+```bash
+git pull
+.venv/bin/pip install -r requirements.txt     # Windows: .venv\Scripts\pip install -r requirements.txt
+```
+
+Das Modell im Ordner `hws/` bleibt dabei erhalten. Nur wenn in den Versionshinweisen
+steht, dass sich der Patch geändert hat: Ordner `hws` löschen und Schritt 4 wiederholen.
 
 ## Starten
 
@@ -136,6 +207,7 @@ markieren, `⌘/Strg + C`. Zurück zum Kastenzeichnen mit `B`.
 
 | Datei | Inhalt |
 |---|---|
+| `AGENTS.md` / `CLAUDE.md` | Installations- und Arbeitshinweise für KI-Assistenten |
 | `app.py` | Lokaler Webserver (Flask) |
 | `static/index.html` | Oberfläche (PDF.js) |
 | `handwriting.py` | Umbruch, Layout, Umlaute, krumme Zeilen, Qualitätsprüfung |

@@ -35,12 +35,18 @@ def main():
     if os.path.exists(TARGET):
         sys.exit("Fehler: Ordner 'hws' existiert, ist aber unvollständig. Bitte löschen und neu starten.")
 
-    print("1/3  Lade handwriting-synthesis von GitHub (ca. 85 MB) …")
-    run("git", "clone", "--quiet", REPO, TARGET)
-    run("git", "checkout", "--quiet", COMMIT, cwd=TARGET)
+    try:
+        print("1/3  Lade handwriting-synthesis von GitHub (ca. 85 MB) …")
+        run("git", "clone", "--quiet", REPO, TARGET)
+        run("git", "checkout", "--quiet", COMMIT, cwd=TARGET)
 
-    print("2/3  Passe Code an TensorFlow 2 an …")
-    run("git", "apply", "--whitespace=nowarn", PATCH, cwd=TARGET)
+        print("2/3  Passe Code an TensorFlow 2 an …")
+        run("git", "apply", "--whitespace=nowarn", PATCH, cwd=TARGET)
+    except (subprocess.CalledProcessError, KeyboardInterrupt) as e:
+        step = "Einrichten" if os.path.exists(os.path.join(TARGET, ".git")) else "Download"
+        shutil.rmtree(TARGET, ignore_errors=True)  # halben Download nicht liegen lassen
+        sys.exit(f"\nFehler beim {step} ({e.__class__.__name__}). Bitte Internetverbindung prüfen "
+                 "und das Skript erneut starten.")
 
     print("3/3  Prüfe Dateien …")
     for f in ("checkpoints/model-17900.index", "checkpoints/model-17900.data-00000-of-00001",
